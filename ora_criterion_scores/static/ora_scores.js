@@ -7,13 +7,16 @@
 
   var PAGE_SIZES = [10, 25, 50];
   var NO_ATTEMPT = 'No attempt yet';
+  var PASSED = 'Passed';
+  var NOT_YET_PASSED = 'Not Yet Passed';
+  var INTRO = 'A competency is represented as a course. Each course has multiple sections, and each section has a sub-competency. Each sub-competency is evaluated against multiple criteria. Below is the breakdown of the result for every criterion.';
   var BASE_TITLE = 'Open response scores';
   var AWAITING = 'Awaiting grade';
   var FONT_LINK_ID = 'edl-inter-font';
   var FONT_URL = 'https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap';
   // Column widths in px, used for the table's minimum width so many assessments scroll sideways.
   var LEARNER_WIDTH = 200;
-  var DATE_WIDTH = 96;
+  var DATE_WIDTH = 128;  // holds the Passed / Not Yet Passed chip
   var CRITERION_MIN_WIDTH = 136;
 
   var state = {page: 1, pageSize: 10, q: '', assessment: '', loaded: false, requestId: 0, timer: null, courseName: ''};
@@ -128,8 +131,7 @@
   function setHeading(payload) {
     if (payload.columns.length) { state.courseName = payload.columns[0].competency || ''; }
     els.title.textContent = state.courseName ? BASE_TITLE + ' for ' + state.courseName : BASE_TITLE;
-    els.intro.textContent = 'Scores for each rubric criterion in every open response assessment. ' +
-      'Demonstrated means ' + payload.threshold + '% or more.';
+    els.intro.textContent = INTRO;
   }
 
   // Rebuilt on every response so the counts stay current. The selected option is kept.
@@ -152,8 +154,20 @@
     return box;
   }
 
-  function dateCell(info) {
+  // Passed when every criterion is demonstrated, Not Yet Passed when any is not, none while some have no score.
+  function skillResult(cells) {
+    if (cells.some(function (cell) { return cell !== null && cell.status !== 'demonstrated'; })) {
+      return NOT_YET_PASSED;
+    }
+    return cells.every(function (cell) { return cell !== null; }) ? PASSED : '';
+  }
+
+  function dateCell(info, cells) {
     var td = el('td', 'edl-ora-date edl-ora-group-start');
+    var result = skillResult(cells);
+    if (result) {
+      td.appendChild(el('span', 'edl-ora-chip ' + (result === PASSED ? 'edl-ora-chip-passed' : 'edl-ora-chip-not-yet'), result));
+    }
     td.appendChild(el('div', 'edl-ora-date-text', info.date));
     if (info.note) { td.appendChild(el('div', 'edl-ora-date-note', info.note)); }
     return td;
@@ -208,7 +222,7 @@
     return colgroup;
   }
 
-  function buildHead(columns, blocks) {
+  function buildHead(columns, blocks, threshold) {
     var head = el('thead');
     var row1 = el('tr');
     var row2 = el('tr');
@@ -220,12 +234,15 @@
 
     blocks.forEach(function (block) {
       var group = el('th', 'edl-ora-group');
-      group.appendChild(el('span', 'edl-ora-group-title', block.name));
+      var text = el('div', 'edl-ora-group-text');
+      text.appendChild(el('span', 'edl-ora-group-title', block.name));
+      text.appendChild(el('div', 'edl-ora-goal', 'Goal: Score ' + threshold + '% or higher on each criterion below.'));
+      group.appendChild(text);
       group.colSpan = block.count + 1;  // plus the "Attempt date" column
       group.scope = 'colgroup';
       row1.appendChild(group);
 
-      var dateHead = el('th', 'edl-ora-date-head edl-ora-group-start', 'Attempt date');
+      var dateHead = el('th', 'edl-ora-date-head edl-ora-group-start', 'Skill status');
       dateHead.scope = 'col';
       row2.appendChild(dateHead);
       for (var n = block.start; n < block.start + block.count; n += 1) {
@@ -251,8 +268,8 @@
         tr.appendChild(none);
         return;
       }
-      tr.appendChild(dateCell(info));
       var cells = learner.cells.slice(block.start, block.start + block.count);
+      tr.appendChild(dateCell(info, cells));
       if (cells.every(function (cell) { return cell === null; })) {
         // Submitted but not graded yet: one merged cell, the date note says the same.
         var awaiting = el('td', 'edl-ora-none', AWAITING);
@@ -283,7 +300,7 @@
     table.style.minWidth = (LEARNER_WIDTH + blocks.length * DATE_WIDTH +
       payload.columns.length * CRITERION_MIN_WIDTH) + 'px';
     table.appendChild(buildColgroup(blocks));
-    table.appendChild(buildHead(payload.columns, blocks));
+    table.appendChild(buildHead(payload.columns, blocks, payload.threshold));
 
     var body = el('tbody');
     payload.learners.forEach(function (learner) { body.appendChild(buildRow(learner, blocks)); });
@@ -397,9 +414,7 @@
     host.setAttribute('data-data-url', config.dataUrl || '');
     host.setAttribute('data-csv-url', config.csvUrl || '');
     host.appendChild(el('h2', 'edl-ora-title', BASE_TITLE));
-    host.appendChild(el('p', 'edl-ora-intro',
-      'Scores for each rubric criterion in every open response assessment. Demonstrated means ' +
-      config.threshold + '% or more.'));
+    host.appendChild(el('p', 'edl-ora-intro', INTRO));
     host.appendChild(el('div', 'edl-ora-table-root'));
     section.appendChild(host);  // below the native ORA list
   }

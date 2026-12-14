@@ -126,7 +126,7 @@ def _by_block(results):
     return {result["block_id"]: result for result in results}
 
 
-def test_not_submitted_lists_criteria_without_scores(fakes):
+def test_not_submitted_lists_criteria_with_the_staff_table_text(fakes):
     block = _ora("b1", "Listen", [
         _criterion("para", BINARY, order=1, label="Paraphrasing", prompt="Paraphrases concerns"),
         _criterion("notes", [], order=2),  # feedback only, left out
@@ -139,7 +139,7 @@ def test_not_submitted_lists_criteria_without_scores(fakes):
         "block_id": "b1", "state": "not_attempted", "submitted_at": None, "scored_at": None,
         "criteria": [
             {"title": "ask", "description": "", "demonstrated": None},
-            {"title": "Paraphrasing", "description": "Paraphrases concerns", "demonstrated": None},
+            {"title": "Paraphrases concerns", "description": "", "demonstrated": None},
         ],
     }]
 

@@ -100,8 +100,9 @@ def get_learner_assessments(course, user, allowed_block_ids, current_threshold=N
     ``course`` is the course block loaded with all its descendants. Each dict is
     ``{"block_id", "state", "submitted_at", "scored_at", "criteria"}``, where
     ``state`` is ``scored``, ``waiting``, ``not_attempted`` or ``cancelled`` and each criterion is
-    ``{"title", "description", "demonstrated"}``. ``title`` is the criterion
-    label (or name) and ``description`` its prompt. ``demonstrated`` is
+    ``{"title", "description", "demonstrated"}``. ``title`` is the same text the
+    staff table shows for the criterion (its prompt, or its name when there is
+    no prompt) and ``description`` is empty. ``demonstrated`` is
     ``True``, ``False`` or ``None`` (no score, or the submission is not scored).
 
     Criteria without options (feedback only) are left out, as in the staff table.
@@ -142,17 +143,14 @@ def get_learner_assessments(course, user, allowed_block_ids, current_threshold=N
 
     results = []
     for block_id in block_ids:
-        # pylint: disable-next=protected-access
-        criteria_by_name = {c["name"]: c for c in data._normalized_criteria(blocks_by_id[block_id])}
         criteria = []
         for index, column in enumerate(columns):
             if column["block_id"] != block_id:
                 continue
-            criterion = criteria_by_name.get(column["criterion_name"], {})
             cell = user_cells[index]
             criteria.append({
-                "title": criterion.get("label") or column["criterion_name"],
-                "description": criterion.get("prompt", ""),
+                "title": column["criterion"],
+                "description": "",
                 "demonstrated": None if cell is None else cell["status"] == report.STATUS_DEMONSTRATED,
             })
         submission = submissions.get(block_id)
