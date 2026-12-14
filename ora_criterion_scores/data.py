@@ -141,23 +141,26 @@ def _normalized_criteria(block):
     ]
 
 
-def get_columns(course_key):
+def get_columns(course_key, course=None):
     """
     Return ``(columns, blocks_by_id)`` for the course.
 
     One column per rubric criterion of each ORA block, in outline order.
     Criteria without options (feedback only) are skipped. Every column carries
-    the course display name as its ``competency``.
+    the course display name as its ``competency``. ``course`` is the course
+    block loaded with all its descendants. It is loaded from the modulestore
+    when it is not given.
 
     ``columns`` is ``[{"competency", "block_id", "assessment", "criterion",
     "criterion_name", "max_points"}]`` where ``max_points`` is the highest
     option points of the criterion. ``blocks_by_id`` maps the block id to the
     block, because ``_effective_selections`` needs its assessment steps.
     """
-    # Imported here so the module loads (and unit tests run) outside edx-platform.
-    from xmodule.modulestore.django import modulestore  # pylint: disable=import-outside-toplevel
+    if course is None:
+        # Imported here so the module loads (and unit tests run) outside edx-platform.
+        from xmodule.modulestore.django import modulestore  # pylint: disable=import-outside-toplevel
 
-    course = modulestore().get_course(course_key, depth=None)
+        course = modulestore().get_course(course_key, depth=None)
     if course is None:
         return [], {}
 

@@ -81,6 +81,20 @@ Settings
 is Demonstrated. It is the same setting the Auto Assessments tab uses, so both
 views agree. If it is absent, 75 is used.
 
+Learner results helper
+----------------------
+
+``ora_criterion_scores.learner.get_learner_assessments(course, user, allowed_block_ids)``
+returns one learner's results per ORA block. ``tutor-contrib-edl`` serves them
+to the learner on the Progress page through its own endpoint, after its access,
+visibility and course flag checks. This plugin adds no learner URL.
+
+* Reads only that learner's submissions, never the course-wide list.
+* A submission is scored only when its ORA workflow is ``done`` (or, for a team
+  ORA without a workflow row, when a staff assessment exists). Until then it is
+  ``waiting`` with no scores. A submission staff cancelled is ``cancelled``, with no scores.
+* The scores come from the same ``get_columns`` and ``get_cells`` as the table.
+
 Installation
 ------------
 

@@ -56,6 +56,7 @@ def _install_platform_stubs():
         "common", "common.djangoapps", "common.djangoapps.student",
         "openedx", "openedx.core",
         "openassessment", "openassessment.assessment", "openassessment.assessment.api",
+        "openassessment.workflow",
     ):
         _stub(name)
 
@@ -65,6 +66,8 @@ def _install_platform_stubs():
     _stub("submissions", api=_stub(
         "submissions.api", get_all_course_submission_information=lambda course_id, item_type: iter(()),
     ))
+    _stub("submissions.models", Submission=None)  # replaced per test via monkeypatch
+    _stub("openassessment.workflow.models", AssessmentWorkflow=None)  # replaced per test via monkeypatch
     _stub("openedx.core.constants", COURSE_ID_PATTERN=r"(?P<course_id>[^/+]+(/|\+)[^/+]+(/|\+)[^/?]+)")
     _stub("openassessment.assessment.api.staff", get_latest_staff_assessment=lambda submission_uuid: None)
     _stub(
