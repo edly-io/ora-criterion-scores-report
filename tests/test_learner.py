@@ -217,7 +217,27 @@ def test_submission_state_for_cancelled_workflow():
     submission = {"uuid": str(_uuid(1)), "submitted_at": BASE}
 
     # pylint: disable-next=protected-access
-    assert learner._submission_state(submission, ("cancelled", BASE)) == ("cancelled", None)
+    assert learner._submission_state(submission, ("cancelled", BASE), {}) == ("cancelled", None)
+
+
+def test_staff_assessment_is_read_once_per_submission(fakes):
+    class CountingDict(dict):
+        reads = 0
+
+        def get(self, key, default=None):
+            type(self).reads += 1
+            return super().get(key, default)
+
+    block = _ora("b1", "Listen", [_criterion("c1", BINARY)])
+    fakes.subs = [_sub(1, "b1")]
+    fakes.workflows = {str(_uuid(1)): ("done", BASE + timedelta(minutes=120))}
+    fakes.staff = CountingDict({str(_uuid(1)): _staff({"c1": 1})})
+
+    result = learner.get_learner_assessments(_course(block), LEARNER, {"b1"})[0]
+
+    assert result["state"] == "scored"
+    assert result["criteria"][0]["demonstrated"] is True
+    assert CountingDict.reads == 1
 
 
 def test_latest_of_two_submissions_is_used(fakes):

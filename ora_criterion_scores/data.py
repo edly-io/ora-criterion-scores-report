@@ -60,12 +60,15 @@ def _selection_from_parts(assessment, source):
     return selections
 
 
-def _effective_selections(block, criteria, submission_uuids):
+def _effective_selections(block, criteria, submission_uuids, staff_assessments=None):
     """
     For each submission uuid, resolve the effective per-criterion selection.
 
     Precedence per submission (mirrors ORA's grade display):
         staff assessment (incl. override) -> peer median -> self assessment.
+
+    ``staff_assessments`` is an optional ``{submission_uuid: assessment or None}``
+    of staff assessments already read, so they are not read again.
 
     Returns ``{submission_uuid: {criterion_name: {"label", "points"}}}``.
     Submissions/criteria with no effective score are simply absent.
@@ -82,7 +85,10 @@ def _effective_selections(block, criteria, submission_uuids):
 
     selected = {}
     for submission_uuid in set(submission_uuids):
-        staff_assessment = staff_api.get_latest_staff_assessment(submission_uuid)
+        if staff_assessments is not None and submission_uuid in staff_assessments:
+            staff_assessment = staff_assessments[submission_uuid]
+        else:
+            staff_assessment = staff_api.get_latest_staff_assessment(submission_uuid)
         if staff_assessment:
             selected[submission_uuid] = _selection_from_parts(staff_assessment, CELL_STAFF)
             continue
@@ -271,7 +277,9 @@ def get_attempt_counts(columns, course_key, submissions=None):
     return counts, total
 
 
-def get_cells(columns, blocks_by_id, users, course_key, current_threshold, tz=None, submissions=None):
+def get_cells(
+    columns, blocks_by_id, users, course_key, current_threshold, tz=None, submissions=None, staff_assessments=None,
+):
     """
     Return ``(cells, dates)`` for ``users``.
 
@@ -281,7 +289,7 @@ def get_cells(columns, blocks_by_id, users, course_key, current_threshold, tz=No
     blocks the learner submitted. Effective scores are resolved once per block
     and only for the submissions of ``users``. ``submissions`` is an optional
     ``get_submissions`` result covering the blocks of ``columns``, to avoid a second
-    course-wide call.
+    course-wide call. ``staff_assessments`` is passed on to ``_effective_selections``.
     """
     users = list(users)
     cells = {user.id: [None] * len(columns) for user in users}
@@ -306,6 +314,7 @@ def get_cells(columns, blocks_by_id, users, course_key, current_threshold, tz=No
             blocks_by_id[block_id],
             _normalized_criteria(blocks_by_id[block_id]),
             [submission["uuid"] for submission in block_submissions.values()],
+            staff_assessments,
         )
         for user_id, submission in block_submissions.items():
             selections = selected.get(submission["uuid"], {})

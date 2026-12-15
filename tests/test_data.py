@@ -183,7 +183,7 @@ def cells_env(monkeypatch):
         data.sub_api, "get_all_course_submission_information", lambda course_id, item_type: iter(env.submissions),
     )
 
-    def fake_effective(block, criteria, submission_uuids):
+    def fake_effective(block, criteria, submission_uuids, staff_assessments=None):
         env.calls.append((block.location, sorted(submission_uuids)))
         return {uuid: env.selected[uuid] for uuid in submission_uuids if uuid in env.selected}
 

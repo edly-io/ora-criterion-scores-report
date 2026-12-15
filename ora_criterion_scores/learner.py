@@ -69,7 +69,14 @@ def _latest_staff_assessment(submission_uuid):
     return staff_api.get_latest_staff_assessment(submission_uuid)
 
 
-def _submission_state(submission, workflow):
+def _read_staff_assessment(submission_uuid, staff_assessments):
+    """Return the latest staff assessment, reading it once and keeping it in ``staff_assessments``."""
+    if submission_uuid not in staff_assessments:
+        staff_assessments[submission_uuid] = _latest_staff_assessment(submission_uuid)
+    return staff_assessments[submission_uuid]
+
+
+def _submission_state(submission, workflow, staff_assessments):
     """
     Return ``(state, scored_at)`` for one submission and its workflow ``(status, status_changed)``.
 
@@ -78,6 +85,8 @@ def _submission_state(submission, workflow):
     * Workflow ``cancelled`` (staff removed the submission): cancelled.
     * Any other workflow status: waiting.
     * No workflow row (team ORA): scored when a staff assessment exists, else waiting.
+
+    A staff assessment read here is stored in ``staff_assessments`` (by submission uuid).
     """
     if workflow is not None:
         status, changed = workflow
@@ -85,9 +94,9 @@ def _submission_state(submission, workflow):
             return STATE_CANCELLED, None
         if status != WORKFLOW_DONE:
             return STATE_WAITING, None
-        staff = _latest_staff_assessment(submission["uuid"])
+        staff = _read_staff_assessment(submission["uuid"], staff_assessments)
         return STATE_SCORED, (staff or {}).get("scored_at") or changed
-    staff = _latest_staff_assessment(submission["uuid"])
+    staff = _read_staff_assessment(submission["uuid"], staff_assessments)
     if staff:
         return STATE_SCORED, staff.get("scored_at")
     return STATE_WAITING, None
@@ -128,8 +137,11 @@ def get_learner_assessments(course, user, allowed_block_ids, current_threshold=N
 
     states = {}
     scored = {}
+    staff_assessments = {}
     for block_id, submission in submissions.items():
-        state, scored_at = _submission_state(submission, workflows.get(submission["uuid"]))
+        state, scored_at = _submission_state(
+            submission, workflows.get(submission["uuid"]), staff_assessments,
+        )
         states[block_id] = (state, scored_at)
         if state == STATE_SCORED:
             scored[(anon_id, block_id)] = submission
@@ -138,6 +150,7 @@ def get_learner_assessments(course, user, allowed_block_ids, current_threshold=N
     if scored:
         cells, _dates = data.get_cells(
             columns, blocks_by_id, [user], course_key, current_threshold, submissions=scored,
+            staff_assessments=staff_assessments,
         )
     user_cells = cells[user.id]
 
