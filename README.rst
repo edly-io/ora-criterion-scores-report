@@ -141,9 +141,11 @@ Scope / assumptions
   Criteria with no score on the effective assessment (e.g. a peer step still
   awaiting reviews) show ``No attempt yet``.
 * Criteria without options (feedback only) are not columns.
-* Peer medians assume the default ``median`` grading strategy. If
-  ``ENABLE_ORA_PEER_CONFIGURABLE_GRADING`` is on with a per-block strategy,
-  extend ``_effective_selections`` to pass the block's peer requirements.
+* Peer scores use the grading strategy set on the block's peer step (``mean`` or
+  ``median``), passed to ORA as ``{"grading_strategy": ...}``. ORA applies it only
+  when ``ENABLE_ORA_PEER_CONFIGURABLE_GRADING`` is on, and uses the median
+  otherwise or when the step sets none. A mean that falls between two options is
+  mapped like a median that does.
 * Team ORAs are not handled specially: submissions are per team member, as
   returned by ``edx-submissions``.
 * The CSV computes the effective scores for every learner, which takes several

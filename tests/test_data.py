@@ -533,6 +533,31 @@ def test_effective_selections_peer_median(monkeypatch):
     assert result["s1"]["c1"]["points"] == 1
 
 
+@pytest.mark.parametrize("rubric_assessments, expected", [
+    ([{"name": "peer-assessment", "grading_strategy": "mean"}], {"grading_strategy": "mean"}),
+    ([{"name": "peer-assessment"}], {}),
+    ([{"name": "self-assessment", "grading_strategy": "mean"}], {}),
+    (None, {}),
+])
+def test_effective_selections_passes_the_blocks_peer_grading_strategy(monkeypatch, rubric_assessments, expected):
+    from openassessment.assessment.api import peer as peer_api
+
+    seen = []
+
+    def scores(uuid, requirements):
+        seen.append(requirements)
+        return {"c1": 1}
+
+    _patch_apis(monkeypatch)
+    monkeypatch.setattr(peer_api, "get_assessment_scores_with_grading_strategy", scores)
+    block = _ora("b1", "A", [], steps=("peer-assessment",))
+    block.rubric_assessments = rubric_assessments
+
+    data._effective_selections(block, NORMALIZED, ["s1"])  # pylint: disable=protected-access
+
+    assert seen == [expected]
+
+
 def test_effective_selections_peer_without_reviews_is_empty(monkeypatch):
     _patch_apis(monkeypatch)
     block = _ora("b1", "A", [], steps=("peer-assessment",))

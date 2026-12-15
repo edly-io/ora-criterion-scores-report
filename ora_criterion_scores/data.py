@@ -60,12 +60,25 @@ def _selection_from_parts(assessment, source):
     return selections
 
 
+def _peer_requirements(block):
+    """
+    Return the peer requirements ORA needs to pick mean or median for ``block``.
+
+    This is ``{"grading_strategy": ...}`` taken from the block's peer step, and ``{}``
+    when the step sets none (ORA then uses the median).
+    """
+    for assessment in getattr(block, "rubric_assessments", None) or []:
+        if assessment.get("name") == "peer-assessment" and assessment.get("grading_strategy"):
+            return {"grading_strategy": assessment["grading_strategy"]}
+    return {}
+
+
 def _effective_selections(block, criteria, submission_uuids, staff_assessments=None):
     """
     For each submission uuid, resolve the effective per-criterion selection.
 
     Precedence per submission (mirrors ORA's grade display):
-        staff assessment (incl. override) -> peer median -> self assessment.
+        staff assessment (incl. override) -> peer score (median, or mean when the block sets it) -> self assessment.
 
     ``staff_assessments`` is an optional ``{submission_uuid: assessment or None}``
     of staff assessments already read, so they are not read again.
@@ -82,6 +95,7 @@ def _effective_selections(block, criteria, submission_uuids, staff_assessments=N
     steps = block.assessment_steps
     has_peer = "peer-assessment" in steps
     has_self = "self-assessment" in steps
+    peer_requirements = _peer_requirements(block)
 
     selected = {}
     for submission_uuid in set(submission_uuids):
@@ -96,7 +110,7 @@ def _effective_selections(block, criteria, submission_uuids, staff_assessments=N
         if has_peer:
             try:
                 median_scores = peer_api.get_assessment_scores_with_grading_strategy(
-                    submission_uuid, {}
+                    submission_uuid, peer_requirements
                 )
             except Exception:  # pylint: disable=broad-except
                 median_scores = {}
