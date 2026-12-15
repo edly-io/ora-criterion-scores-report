@@ -82,7 +82,8 @@ def _submission_state(submission, workflow, staff_assessments):
 
     * Workflow ``done``: scored. The date is the latest staff assessment's
       ``scored_at``, or when the workflow became ``done``.
-    * Workflow ``cancelled`` (staff removed the submission): cancelled.
+    * Workflow ``cancelled`` (staff cancelled the submission): cancelled. The date is when
+      the workflow became cancelled.
     * Any other workflow status: waiting.
     * No workflow row (team ORA): scored when a staff assessment exists, else waiting.
 
@@ -91,7 +92,7 @@ def _submission_state(submission, workflow, staff_assessments):
     if workflow is not None:
         status, changed = workflow
         if status == WORKFLOW_CANCELLED:
-            return STATE_CANCELLED, None
+            return STATE_CANCELLED, changed
         if status != WORKFLOW_DONE:
             return STATE_WAITING, None
         staff = _read_staff_assessment(submission["uuid"], staff_assessments)
@@ -107,7 +108,7 @@ def get_learner_assessments(course, user, allowed_block_ids, current_threshold=N
     Return one dict per ORA block of ``course`` that is in ``allowed_block_ids``, in outline order.
 
     ``course`` is the course block loaded with all its descendants. Each dict is
-    ``{"block_id", "state", "submitted_at", "scored_at", "criteria"}``, where
+    ``{"block_id", "state", "submitted_at", "scored_at", "cancelled_at", "criteria"}``, where
     ``state`` is ``scored``, ``waiting``, ``not_attempted`` or ``cancelled`` and each criterion is
     ``{"title", "description", "demonstrated"}``. ``title`` is the same text the
     staff table shows for the criterion (its prompt, or its name when there is
@@ -172,7 +173,8 @@ def get_learner_assessments(course, user, allowed_block_ids, current_threshold=N
             "block_id": block_id,
             "state": state,
             "submitted_at": submission["submitted_at"] if submission and state != STATE_NOT_ATTEMPTED else None,
-            "scored_at": scored_at,
+            "scored_at": scored_at if state != STATE_CANCELLED else None,
+            "cancelled_at": scored_at if state == STATE_CANCELLED else None,
             "criteria": criteria,
         })
     return results

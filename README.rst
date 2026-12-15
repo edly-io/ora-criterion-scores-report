@@ -15,10 +15,9 @@ What the table shows
   that a competency is a course, each section has a sub-competency, and each
   sub-competency is evaluated against several criteria.
 * One group of columns per ORA (a skill), in course outline order. Each group
-  title has the line ``Goal: Score 75% or higher on each criterion below.``
-  (the threshold is the configured one). The first column of each group is a
-  **Skill status** column: a **Passed** (every criterion Demonstrated) or
-  **Not Yet Passed** (any criterion not) chip over the date the learner
+  title has the line ``Goal: Demonstrate every criterion below.`` The first column of each group is a
+  **Skill status** column: a **Demonstrated** (every criterion Demonstrated) or
+  **Not Yet** (any criterion not) chip over the date the learner
   submitted (for example ``Oct 20, 2026``, in the viewer's browser time zone).
 * Under the date, a note says where the score came from: ``Staff score``,
   ``Peer score`` or ``Self score``. A learner who submitted but has no score yet

@@ -136,7 +136,7 @@ def test_not_submitted_lists_criteria_with_the_staff_table_text(fakes):
     results = learner.get_learner_assessments(_course(block), LEARNER, {"b1"})
 
     assert results == [{
-        "block_id": "b1", "state": "not_attempted", "submitted_at": None, "scored_at": None,
+        "block_id": "b1", "state": "not_attempted", "submitted_at": None, "scored_at": None, "cancelled_at": None,
         "criteria": [
             {"title": "ask", "description": "", "demonstrated": None},
             {"title": "Paraphrases concerns", "description": "", "demonstrated": None},
@@ -209,6 +209,7 @@ def test_cancelled_submission_is_cancelled(fakes):
     assert result["state"] == learner.STATE_CANCELLED == "cancelled"
     assert result["submitted_at"] == fakes.subs[0]["submitted_at"]
     assert result["scored_at"] is None
+    assert result["cancelled_at"] == BASE
     assert result["criteria"][0]["title"]
     assert result["criteria"][0]["demonstrated"] is None
 
@@ -217,7 +218,7 @@ def test_submission_state_for_cancelled_workflow():
     submission = {"uuid": str(_uuid(1)), "submitted_at": BASE}
 
     # pylint: disable-next=protected-access
-    assert learner._submission_state(submission, ("cancelled", BASE), {}) == ("cancelled", None)
+    assert learner._submission_state(submission, ("cancelled", BASE), {}) == ("cancelled", BASE)
 
 
 def test_staff_assessment_is_read_once_per_submission(fakes):
