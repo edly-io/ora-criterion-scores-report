@@ -254,6 +254,22 @@ def _note_for(selections):
     return _NOTE_BY_SOURCE.get(next(iter(selections.values()))["source"], "")
 
 
+def _cancelled_uuids(uuids):
+    """Return the set of submission uuids among ``uuids`` whose ORA workflow staff cancelled."""
+    from openassessment.workflow.models import AssessmentWorkflow  # pylint: disable=import-outside-toplevel
+
+    uuids = [str(uuid) for uuid in uuids]
+    if not uuids:
+        return set()
+    return {
+        str(uuid)
+        for uuid, status in AssessmentWorkflow.objects.filter(submission_uuid__in=uuids).values_list(
+            "submission_uuid", "status",
+        )
+        if status == "cancelled"
+    }
+
+
 def get_attempt_counts(columns, course_key, submissions=None):
     """
     Return ``({block_id: attempted}, total)`` across every active enrollee of the course.
@@ -300,7 +316,8 @@ def get_cells(
     ``cells`` is ``{user.id: [cell | None, ...]}`` with one cell per column
     (``None`` when the learner did not submit or the criterion has no score).
     ``dates`` is ``{user.id: {block_id: {"date", "note"}}}``, with a key only for
-    blocks the learner submitted. Effective scores are resolved once per block
+    blocks the learner submitted. A submission that staff cancelled has no cells and
+    the note "Submission cancelled". Effective scores are resolved once per block
     and only for the submissions of ``users``. ``submissions`` is an optional
     ``get_submissions`` result covering the blocks of ``columns``, to avoid a second
     course-wide call. ``staff_assessments`` is passed on to ``_effective_selections``.
@@ -324,13 +341,20 @@ def get_cells(
         }
         if not block_submissions:
             continue
+        cancelled = _cancelled_uuids([submission["uuid"] for submission in block_submissions.values()])
         selected = _effective_selections(
             blocks_by_id[block_id],
             _normalized_criteria(blocks_by_id[block_id]),
-            [submission["uuid"] for submission in block_submissions.values()],
+            [submission["uuid"] for submission in block_submissions.values() if submission["uuid"] not in cancelled],
             staff_assessments,
         )
         for user_id, submission in block_submissions.items():
+            if submission["uuid"] in cancelled:
+                # Staff cancelled it: no scores to show and nothing waits to be graded.
+                dates[user_id][block_id] = report.date_entry(
+                    report.format_date(submission["submitted_at"], tz), report.NOTE_CANCELLED
+                )
+                continue
             selections = selected.get(submission["uuid"], {})
             dates[user_id][block_id] = report.date_entry(
                 report.format_date(submission["submitted_at"], tz), _note_for(selections)

@@ -222,6 +222,7 @@ def test_one_course_wide_submissions_call_per_data_request(monkeypatch):
             return SimpleNamespace(values_list=lambda *a, **k: iter(["anon-1", "anon-2"]))
 
     monkeypatch.undo()   # drop the autouse stubs, then install only what this test needs
+    monkeypatch.setattr(views.data, "_cancelled_uuids", lambda uuids: set())
     monkeypatch.setattr(views, "get_course_with_access", lambda *a, **k: None)
     monkeypatch.setattr(views.data, "get_columns", lambda key: (COLUMNS, {"b1": object(), "b2": object()}))
     monkeypatch.setattr(views.data, "threshold", lambda: 75)

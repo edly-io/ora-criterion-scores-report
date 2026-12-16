@@ -12,6 +12,7 @@
   var INTRO = 'A competency is represented as a course. Each course has multiple sections, and each section has a sub-competency. Each sub-competency is evaluated against multiple criteria. Below is the breakdown of the result for every criterion.';
   var BASE_TITLE = 'Open response scores';
   var AWAITING = 'Awaiting grade';
+  var CANCELLED = 'Submission cancelled';
   var FONT_LINK_ID = 'edl-inter-font';
   var FONT_URL = 'https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap';
   // Column widths in px, used for the table's minimum width so many assessments scroll sideways.
@@ -272,8 +273,8 @@
       var cells = learner.cells.slice(block.start, block.start + block.count);
       tr.appendChild(dateCell(info, cells));
       if (cells.every(function (cell) { return cell === null; })) {
-        // Submitted but not graded yet: one merged cell, the date note says the same.
-        var awaiting = el('td', 'edl-ora-none', AWAITING);
+        // Submitted but not graded yet, or cancelled by staff: one merged cell, the date note says the same.
+        var awaiting = el('td', 'edl-ora-none', info.note === CANCELLED ? CANCELLED : AWAITING);
         awaiting.colSpan = block.count;
         tr.appendChild(awaiting);
         return;

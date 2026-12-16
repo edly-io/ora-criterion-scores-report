@@ -177,8 +177,9 @@ def _selection(points, source):
 @pytest.fixture
 def cells_env(monkeypatch):
     """Patch anonymous ids, the submissions API and ``_effective_selections``."""
-    env = SimpleNamespace(submissions=[], selected={}, calls=[])
+    env = SimpleNamespace(submissions=[], selected={}, calls=[], cancelled=set())
     monkeypatch.setattr(data, "anonymous_id_for_user", lambda user, course_key: "anon-%s" % user.id)
+    monkeypatch.setattr(data, "_cancelled_uuids", lambda uuids: {u for u in uuids if u in env.cancelled})
     monkeypatch.setattr(
         data.sub_api, "get_all_course_submission_information", lambda course_id, item_type: iter(env.submissions),
     )
@@ -242,6 +243,18 @@ def test_get_cells_submitted_not_scored(cells_env):
 
     assert cells[1] == [None, None]
     assert dates[1] == {"b1": {"date": "Oct 20, 2026", "note": "Awaiting grade"}}
+
+
+def test_get_cells_cancelled_submission_has_no_scores_and_says_cancelled(cells_env):
+    cells_env.submissions = [_submission("anon-1", "b1", "sub-1", BASE)]
+    cells_env.selected = {"sub-1": {"c1": _selection(1, "staff"), "c2": _selection(1, "staff")}}
+    cells_env.cancelled = {"sub-1"}
+
+    cells, dates = data.get_cells(_columns(), cells_env.blocks, _users(1), "course-key", 75)
+
+    assert cells[1] == [None, None]
+    assert dates[1] == {"b1": {"date": "Oct 20, 2026", "note": "Submission cancelled"}}
+    assert cells_env.calls == [("b1", [])]
 
 
 def test_get_cells_submitted_with_no_selection_entry(cells_env):

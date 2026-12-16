@@ -29,6 +29,7 @@ NOTE_STAFF = "Staff score"
 NOTE_PEER = "Peer score"
 NOTE_SELF = "Self score"
 NOTE_AWAITING = "Awaiting grade"
+NOTE_CANCELLED = "Submission cancelled"
 
 # Fixed so the text does not depend on the server locale (``%b``) or platform (``%-d``).
 MONTHS = ("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec")
