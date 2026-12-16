@@ -8,6 +8,6 @@ Not Demonstrated) with the date each learner submitted, plus a CSV export. The
 table is loaded from two staff-only JSON and CSV URLs registered by this plugin.
 """
 
-__version__ = "0.3.0"
+__version__ = "0.4.0"
 
 default_app_config = "ora_criterion_scores.apps.OraCriterionScoresConfig"

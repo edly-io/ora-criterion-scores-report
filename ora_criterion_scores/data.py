@@ -60,12 +60,28 @@ def _selection_from_parts(assessment, source):
     return selections
 
 
-def _effective_selections(block, criteria, submission_uuids):
+def _peer_requirements(block):
+    """
+    Return the peer requirements ORA needs to pick mean or median for ``block``.
+
+    This is ``{"grading_strategy": ...}`` taken from the block's peer step, and ``{}``
+    when the step sets none (ORA then uses the median).
+    """
+    for assessment in getattr(block, "rubric_assessments", None) or []:
+        if assessment.get("name") == "peer-assessment" and assessment.get("grading_strategy"):
+            return {"grading_strategy": assessment["grading_strategy"]}
+    return {}
+
+
+def _effective_selections(block, criteria, submission_uuids, staff_assessments=None):
     """
     For each submission uuid, resolve the effective per-criterion selection.
 
     Precedence per submission (mirrors ORA's grade display):
-        staff assessment (incl. override) -> peer median -> self assessment.
+        staff assessment (incl. override) -> peer score (median, or mean when the block sets it) -> self assessment.
+
+    ``staff_assessments`` is an optional ``{submission_uuid: assessment or None}``
+    of staff assessments already read, so they are not read again.
 
     Returns ``{submission_uuid: {criterion_name: {"label", "points"}}}``.
     Submissions/criteria with no effective score are simply absent.
@@ -79,10 +95,14 @@ def _effective_selections(block, criteria, submission_uuids):
     steps = block.assessment_steps
     has_peer = "peer-assessment" in steps
     has_self = "self-assessment" in steps
+    peer_requirements = _peer_requirements(block)
 
     selected = {}
     for submission_uuid in set(submission_uuids):
-        staff_assessment = staff_api.get_latest_staff_assessment(submission_uuid)
+        if staff_assessments is not None and submission_uuid in staff_assessments:
+            staff_assessment = staff_assessments[submission_uuid]
+        else:
+            staff_assessment = staff_api.get_latest_staff_assessment(submission_uuid)
         if staff_assessment:
             selected[submission_uuid] = _selection_from_parts(staff_assessment, CELL_STAFF)
             continue
@@ -90,7 +110,7 @@ def _effective_selections(block, criteria, submission_uuids):
         if has_peer:
             try:
                 median_scores = peer_api.get_assessment_scores_with_grading_strategy(
-                    submission_uuid, {}
+                    submission_uuid, peer_requirements
                 )
             except Exception:  # pylint: disable=broad-except
                 median_scores = {}
@@ -141,23 +161,26 @@ def _normalized_criteria(block):
     ]
 
 
-def get_columns(course_key):
+def get_columns(course_key, course=None):
     """
     Return ``(columns, blocks_by_id)`` for the course.
 
     One column per rubric criterion of each ORA block, in outline order.
     Criteria without options (feedback only) are skipped. Every column carries
-    the course display name as its ``competency``.
+    the course display name as its ``competency``. ``course`` is the course
+    block loaded with all its descendants. It is loaded from the modulestore
+    when it is not given.
 
     ``columns`` is ``[{"competency", "block_id", "assessment", "criterion",
     "criterion_name", "max_points"}]`` where ``max_points`` is the highest
     option points of the criterion. ``blocks_by_id`` maps the block id to the
     block, because ``_effective_selections`` needs its assessment steps.
     """
-    # Imported here so the module loads (and unit tests run) outside edx-platform.
-    from xmodule.modulestore.django import modulestore  # pylint: disable=import-outside-toplevel
+    if course is None:
+        # Imported here so the module loads (and unit tests run) outside edx-platform.
+        from xmodule.modulestore.django import modulestore  # pylint: disable=import-outside-toplevel
 
-    course = modulestore().get_course(course_key, depth=None)
+        course = modulestore().get_course(course_key, depth=None)
     if course is None:
         return [], {}
 
@@ -231,6 +254,22 @@ def _note_for(selections):
     return _NOTE_BY_SOURCE.get(next(iter(selections.values()))["source"], "")
 
 
+def _cancelled_uuids(uuids):
+    """Return the set of submission uuids among ``uuids`` whose ORA workflow staff cancelled."""
+    from openassessment.workflow.models import AssessmentWorkflow  # pylint: disable=import-outside-toplevel
+
+    uuids = [str(uuid) for uuid in uuids]
+    if not uuids:
+        return set()
+    return {
+        str(uuid)
+        for uuid, status in AssessmentWorkflow.objects.filter(submission_uuid__in=uuids).values_list(
+            "submission_uuid", "status",
+        )
+        if status == "cancelled"
+    }
+
+
 def get_attempt_counts(columns, course_key, submissions=None):
     """
     Return ``({block_id: attempted}, total)`` across every active enrollee of the course.
@@ -268,17 +307,24 @@ def get_attempt_counts(columns, course_key, submissions=None):
     return counts, total
 
 
-def get_cells(columns, blocks_by_id, users, course_key, current_threshold, tz=None, submissions=None):
+def get_cells(
+    columns, blocks_by_id, users, course_key, current_threshold, tz=None, submissions=None, staff_assessments=None,
+    cancelled=None,
+):
     """
     Return ``(cells, dates)`` for ``users``.
 
     ``cells`` is ``{user.id: [cell | None, ...]}`` with one cell per column
     (``None`` when the learner did not submit or the criterion has no score).
     ``dates`` is ``{user.id: {block_id: {"date", "note"}}}``, with a key only for
-    blocks the learner submitted. Effective scores are resolved once per block
+    blocks the learner submitted. A submission that staff cancelled has no cells and
+    the note "Submission cancelled". Effective scores are resolved once per block
     and only for the submissions of ``users``. ``submissions`` is an optional
     ``get_submissions`` result covering the blocks of ``columns``, to avoid a second
-    course-wide call.
+    course-wide call. ``staff_assessments`` is passed on to ``_effective_selections``.
+    ``cancelled`` is the set of submission uuids whose workflow staff cancelled. When it is
+    ``None`` it is read here with one query for all blocks. A caller that already knows the
+    statuses passes it, and an empty set means none is cancelled.
     """
     users = list(users)
     cells = {user.id: [None] * len(columns) for user in users}
@@ -291,6 +337,14 @@ def get_cells(columns, blocks_by_id, users, course_key, current_threshold, tz=No
     if submissions is None:
         submissions = get_submissions(course_key, block_ids)
 
+    if cancelled is None:
+        cancelled = _cancelled_uuids([
+            submissions[(anon_by_user[user.id], block_id)]["uuid"]
+            for user in users
+            for block_id in block_ids
+            if (anon_by_user[user.id], block_id) in submissions
+        ])
+
     for block_id in dict.fromkeys(column["block_id"] for column in columns):
         block_submissions = {
             user.id: submissions[(anon_by_user[user.id], block_id)]
@@ -302,9 +356,16 @@ def get_cells(columns, blocks_by_id, users, course_key, current_threshold, tz=No
         selected = _effective_selections(
             blocks_by_id[block_id],
             _normalized_criteria(blocks_by_id[block_id]),
-            [submission["uuid"] for submission in block_submissions.values()],
+            [submission["uuid"] for submission in block_submissions.values() if submission["uuid"] not in cancelled],
+            staff_assessments,
         )
         for user_id, submission in block_submissions.items():
+            if submission["uuid"] in cancelled:
+                # Staff cancelled it: no scores to show and nothing waits to be graded.
+                dates[user_id][block_id] = report.date_entry(
+                    report.format_date(submission["submitted_at"], tz), report.NOTE_CANCELLED
+                )
+                continue
             selections = selected.get(submission["uuid"], {})
             dates[user_id][block_id] = report.date_entry(
                 report.format_date(submission["submitted_at"], tz), _note_for(selections)
