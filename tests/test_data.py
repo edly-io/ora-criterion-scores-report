@@ -177,13 +177,14 @@ def _selection(points, source):
 @pytest.fixture
 def cells_env(monkeypatch):
     """Patch anonymous ids, the submissions API and ``_effective_selections``."""
-    env = SimpleNamespace(submissions=[], selected={}, calls=[])
+    env = SimpleNamespace(submissions=[], selected={}, calls=[], cancelled=set())
     monkeypatch.setattr(data, "anonymous_id_for_user", lambda user, course_key: "anon-%s" % user.id)
+    monkeypatch.setattr(data, "_cancelled_uuids", lambda uuids: {u for u in uuids if u in env.cancelled})
     monkeypatch.setattr(
         data.sub_api, "get_all_course_submission_information", lambda course_id, item_type: iter(env.submissions),
     )
 
-    def fake_effective(block, criteria, submission_uuids):
+    def fake_effective(block, criteria, submission_uuids, staff_assessments=None):
         env.calls.append((block.location, sorted(submission_uuids)))
         return {uuid: env.selected[uuid] for uuid in submission_uuids if uuid in env.selected}
 
@@ -242,6 +243,18 @@ def test_get_cells_submitted_not_scored(cells_env):
 
     assert cells[1] == [None, None]
     assert dates[1] == {"b1": {"date": "Oct 20, 2026", "note": "Awaiting grade"}}
+
+
+def test_get_cells_cancelled_submission_has_no_scores_and_says_cancelled(cells_env):
+    cells_env.submissions = [_submission("anon-1", "b1", "sub-1", BASE)]
+    cells_env.selected = {"sub-1": {"c1": _selection(1, "staff"), "c2": _selection(1, "staff")}}
+    cells_env.cancelled = {"sub-1"}
+
+    cells, dates = data.get_cells(_columns(), cells_env.blocks, _users(1), "course-key", 75)
+
+    assert cells[1] == [None, None]
+    assert dates[1] == {"b1": {"date": "Oct 20, 2026", "note": "Submission cancelled"}}
+    assert cells_env.calls == [("b1", [])]
 
 
 def test_get_cells_submitted_with_no_selection_entry(cells_env):
@@ -533,6 +546,31 @@ def test_effective_selections_peer_median(monkeypatch):
     assert result["s1"]["c1"]["points"] == 1
 
 
+@pytest.mark.parametrize("rubric_assessments, expected", [
+    ([{"name": "peer-assessment", "grading_strategy": "mean"}], {"grading_strategy": "mean"}),
+    ([{"name": "peer-assessment"}], {}),
+    ([{"name": "self-assessment", "grading_strategy": "mean"}], {}),
+    (None, {}),
+])
+def test_effective_selections_passes_the_blocks_peer_grading_strategy(monkeypatch, rubric_assessments, expected):
+    from openassessment.assessment.api import peer as peer_api
+
+    seen = []
+
+    def scores(uuid, requirements):
+        seen.append(requirements)
+        return {"c1": 1}
+
+    _patch_apis(monkeypatch)
+    monkeypatch.setattr(peer_api, "get_assessment_scores_with_grading_strategy", scores)
+    block = _ora("b1", "A", [], steps=("peer-assessment",))
+    block.rubric_assessments = rubric_assessments
+
+    data._effective_selections(block, NORMALIZED, ["s1"])  # pylint: disable=protected-access
+
+    assert seen == [expected]
+
+
 def test_effective_selections_peer_without_reviews_is_empty(monkeypatch):
     _patch_apis(monkeypatch)
     block = _ora("b1", "A", [], steps=("peer-assessment",))
@@ -590,3 +628,73 @@ def test_build_report_collects_columns_and_all_learners(monkeypatch):
     assert report_data["columns"] == columns
     assert [learner["username"] for learner in report_data["learners"]] == ["a", "b"]
     assert report_data["learners"][1]["dates"] == {"b1": {"date": "10/20/2026", "note": ""}}
+
+
+def _fake_workflows(monkeypatch, statuses):
+    """Install a fake AssessmentWorkflow model. Returns the list of uuid lists it was asked for."""
+    import sys
+    from types import ModuleType
+
+    asked = []
+
+    class _Rows(list):
+        def values_list(self, *fields):
+            return [tuple(row[f] for f in fields) for row in self]
+
+    def fake_filter(submission_uuid__in):
+        asked.append(sorted(submission_uuid__in))
+        return _Rows(
+            {"submission_uuid": key, "status": statuses[key]} for key in submission_uuid__in if key in statuses
+        )
+
+    wf_models = ModuleType("openassessment.workflow.models")
+    wf_models.AssessmentWorkflow = SimpleNamespace(objects=SimpleNamespace(filter=fake_filter))
+    monkeypatch.setitem(sys.modules, "openassessment.workflow.models", wf_models)
+    return asked
+
+
+def test_cancelled_uuids_returns_only_cancelled_workflows(monkeypatch):
+    asked = _fake_workflows(monkeypatch, {"u1": "cancelled", "u2": "done", "u3": "waiting"})
+
+    assert data._cancelled_uuids(["u1", "u2", "u3", "u4"]) == {"u1"}
+    assert asked == [["u1", "u2", "u3", "u4"]]
+
+
+def test_cancelled_uuids_with_no_uuids_makes_no_query(monkeypatch):
+    asked = _fake_workflows(monkeypatch, {})
+
+    assert data._cancelled_uuids([]) == set()
+    assert asked == []
+
+
+def test_get_cells_reads_cancelled_workflows_once_for_all_blocks(cells_env, monkeypatch):
+    asked = []
+
+    def fake_cancelled(uuids):
+        asked.append(sorted(uuids))
+        return {"sub-2"} & set(uuids)
+
+    monkeypatch.setattr(data, "_cancelled_uuids", fake_cancelled)
+    cells_env.submissions = [
+        _submission("anon-1", "b1", "sub-1", BASE),
+        _submission("anon-1", "b2", "sub-2", BASE),
+    ]
+    cells_env.selected = {"sub-1": {"c1": _selection(1, "staff"), "c2": _selection(1, "staff")}}
+    columns = _columns() + _columns("b2", "Pitch", ("c1",))
+
+    cells, dates = data.get_cells(columns, cells_env.blocks, _users(1), "course-key", 75)
+
+    assert asked == [["sub-1", "sub-2"]]
+    assert dates[1]["b1"]["note"] == "Staff score"
+    assert dates[1]["b2"]["note"] == "Submission cancelled"
+    assert cells[1][2] is None
+
+
+def test_get_cells_uses_the_cancelled_set_it_is_given(cells_env, monkeypatch):
+    monkeypatch.setattr(data, "_cancelled_uuids", lambda uuids: (_ for _ in ()).throw(AssertionError("no query")))
+    cells_env.submissions = [_submission("anon-1", "b1", "sub-1", BASE)]
+    cells_env.selected = {"sub-1": {"c1": _selection(1, "staff"), "c2": _selection(1, "staff")}}
+
+    _cells, dates = data.get_cells(_columns(), cells_env.blocks, _users(1), "course-key", 75, cancelled=set())
+
+    assert dates[1]["b1"]["note"] == "Staff score"

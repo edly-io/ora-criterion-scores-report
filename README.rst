@@ -11,15 +11,21 @@ percentages. A CSV export of the same table is included. No changes to
 What the table shows
 --------------------
 
-* A heading ``Open response scores for <course name>`` and one line saying what
-  the table shows and the Demonstrated threshold.
-* One group of columns per ORA, in course outline order. The first column of
-  each group is an **Attempt date** column with the date the learner
+* A heading ``Open response scores for <course name>`` and an overview text saying
+  that a competency is a course, each section has a sub-competency, and each
+  sub-competency is evaluated against several criteria.
+* One group of columns per ORA (a skill), in course outline order. Each group
+  title has the line ``Goal: Demonstrate every criterion below.`` The first column of each group is a
+  **Skill status** column: a **Demonstrated** (every criterion Demonstrated) or
+  **Not Yet** (any criterion not) chip over the date the learner
   submitted (for example ``Oct 20, 2026``, in the viewer's browser time zone).
 * Under the date, a note says where the score came from: ``Staff score``,
   ``Peer score`` or ``Self score``. A learner who submitted but has no score yet
   shows ``Awaiting grade`` under the date and one merged ``Awaiting grade`` cell
-  across the criteria of that ORA. The note is on screen only and is not in the CSV.
+  across the criteria of that ORA. A submission that staff cancelled shows
+  ``Submission cancelled`` in the same two places, with no scores. A cancelled
+  submission still counts as attempted in the totals above the table. The note
+  is on screen only and is not in the CSV.
 * A learner who has not submitted an ORA gets one merged ``No attempt yet``
   cell across the whole group. Inside a graded ORA, a criterion without a score
   also says ``No attempt yet``.
@@ -86,8 +92,8 @@ Learner results helper
 
 ``ora_criterion_scores.learner.get_learner_assessments(course, user, allowed_block_ids)``
 returns one learner's results per ORA block. ``tutor-contrib-edl`` serves them
-to the learner on the Progress page through its own endpoint, after its access,
-visibility and course flag checks. This plugin adds no learner URL.
+to the learner on the Progress page through its own endpoint, after its access
+and visibility checks. This plugin adds no learner URL.
 
 * Reads only that learner's submissions, never the course-wide list.
 * A submission is scored only when its ORA workflow is ``done`` (or, for a team
@@ -138,11 +144,15 @@ Scope / assumptions
   Criteria with no score on the effective assessment (e.g. a peer step still
   awaiting reviews) show ``No attempt yet``.
 * Criteria without options (feedback only) are not columns.
-* Peer medians assume the default ``median`` grading strategy. If
-  ``ENABLE_ORA_PEER_CONFIGURABLE_GRADING`` is on with a per-block strategy,
-  extend ``_effective_selections`` to pass the block's peer requirements.
+* Peer scores use the grading strategy set on the block's peer step (``mean`` or
+  ``median``), passed to ORA as ``{"grading_strategy": ...}``. ORA applies it only
+  when ``ENABLE_ORA_PEER_CONFIGURABLE_GRADING`` is on, and uses the median
+  otherwise or when the step sets none. A mean that falls between two options is
+  mapped like a median that does.
 * Team ORAs are not handled specially: submissions are per team member, as
-  returned by ``edx-submissions``.
+  returned by ``edx-submissions``. A team workflow keeps the ``submission_uuid``
+  of one member only, so when staff cancel a team submission only that member
+  shows ``Submission cancelled``. The rest of the team shows what they did before.
 * The CSV computes the effective scores for every learner, which takes several
   queries per submission.
 * Access is limited to users with staff-level access to the course.

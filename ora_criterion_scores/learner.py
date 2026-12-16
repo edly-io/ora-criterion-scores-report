@@ -2,8 +2,7 @@
 One learner's ORA results, for the learner score report on the Progress page.
 
 The endpoint that serves them lives in ``tutor-contrib-edl``. It calls
-``get_learner_assessments`` after its own access, visibility and course flag
-checks. This plugin adds no URL for it, so its HTTP endpoints stay staff only.
+``get_learner_assessments`` after its own access and visibility checks. This plugin adds no URL for it, so its HTTP endpoints stay staff only.
 
 The scores come from the same ``get_columns`` and ``get_cells`` as the staff
 table. Only submissions whose ORA workflow is ``done`` are scored, so a learner
@@ -69,25 +68,35 @@ def _latest_staff_assessment(submission_uuid):
     return staff_api.get_latest_staff_assessment(submission_uuid)
 
 
-def _submission_state(submission, workflow):
+def _read_staff_assessment(submission_uuid, staff_assessments):
+    """Return the latest staff assessment, reading it once and keeping it in ``staff_assessments``."""
+    if submission_uuid not in staff_assessments:
+        staff_assessments[submission_uuid] = _latest_staff_assessment(submission_uuid)
+    return staff_assessments[submission_uuid]
+
+
+def _submission_state(submission, workflow, staff_assessments):
     """
     Return ``(state, scored_at)`` for one submission and its workflow ``(status, status_changed)``.
 
     * Workflow ``done``: scored. The date is the latest staff assessment's
       ``scored_at``, or when the workflow became ``done``.
-    * Workflow ``cancelled`` (staff removed the submission): cancelled.
+    * Workflow ``cancelled`` (staff cancelled the submission): cancelled. The date is when
+      the workflow became cancelled.
     * Any other workflow status: waiting.
     * No workflow row (team ORA): scored when a staff assessment exists, else waiting.
+
+    A staff assessment read here is stored in ``staff_assessments`` (by submission uuid).
     """
     if workflow is not None:
         status, changed = workflow
         if status == WORKFLOW_CANCELLED:
-            return STATE_CANCELLED, None
+            return STATE_CANCELLED, changed
         if status != WORKFLOW_DONE:
             return STATE_WAITING, None
-        staff = _latest_staff_assessment(submission["uuid"])
+        staff = _read_staff_assessment(submission["uuid"], staff_assessments)
         return STATE_SCORED, (staff or {}).get("scored_at") or changed
-    staff = _latest_staff_assessment(submission["uuid"])
+    staff = _read_staff_assessment(submission["uuid"], staff_assessments)
     if staff:
         return STATE_SCORED, staff.get("scored_at")
     return STATE_WAITING, None
@@ -98,10 +107,11 @@ def get_learner_assessments(course, user, allowed_block_ids, current_threshold=N
     Return one dict per ORA block of ``course`` that is in ``allowed_block_ids``, in outline order.
 
     ``course`` is the course block loaded with all its descendants. Each dict is
-    ``{"block_id", "state", "submitted_at", "scored_at", "criteria"}``, where
+    ``{"block_id", "state", "submitted_at", "scored_at", "cancelled_at", "criteria"}``, where
     ``state`` is ``scored``, ``waiting``, ``not_attempted`` or ``cancelled`` and each criterion is
-    ``{"title", "description", "demonstrated"}``. ``title`` is the criterion
-    label (or name) and ``description`` its prompt. ``demonstrated`` is
+    ``{"title", "description", "demonstrated"}``. ``title`` is the same text the
+    staff table shows for the criterion (its prompt, or its name when there is
+    no prompt) and ``description`` is empty. ``demonstrated`` is
     ``True``, ``False`` or ``None`` (no score, or the submission is not scored).
 
     Criteria without options (feedback only) are left out, as in the staff table.
@@ -127,8 +137,11 @@ def get_learner_assessments(course, user, allowed_block_ids, current_threshold=N
 
     states = {}
     scored = {}
+    staff_assessments = {}
     for block_id, submission in submissions.items():
-        state, scored_at = _submission_state(submission, workflows.get(submission["uuid"]))
+        state, scored_at = _submission_state(
+            submission, workflows.get(submission["uuid"]), staff_assessments,
+        )
         states[block_id] = (state, scored_at)
         if state == STATE_SCORED:
             scored[(anon_id, block_id)] = submission
@@ -137,22 +150,20 @@ def get_learner_assessments(course, user, allowed_block_ids, current_threshold=N
     if scored:
         cells, _dates = data.get_cells(
             columns, blocks_by_id, [user], course_key, current_threshold, submissions=scored,
+            staff_assessments=staff_assessments, cancelled=set(),
         )
     user_cells = cells[user.id]
 
     results = []
     for block_id in block_ids:
-        # pylint: disable-next=protected-access
-        criteria_by_name = {c["name"]: c for c in data._normalized_criteria(blocks_by_id[block_id])}
         criteria = []
         for index, column in enumerate(columns):
             if column["block_id"] != block_id:
                 continue
-            criterion = criteria_by_name.get(column["criterion_name"], {})
             cell = user_cells[index]
             criteria.append({
-                "title": criterion.get("label") or column["criterion_name"],
-                "description": criterion.get("prompt", ""),
+                "title": column["criterion"],
+                "description": "",
                 "demonstrated": None if cell is None else cell["status"] == report.STATUS_DEMONSTRATED,
             })
         submission = submissions.get(block_id)
@@ -161,7 +172,8 @@ def get_learner_assessments(course, user, allowed_block_ids, current_threshold=N
             "block_id": block_id,
             "state": state,
             "submitted_at": submission["submitted_at"] if submission and state != STATE_NOT_ATTEMPTED else None,
-            "scored_at": scored_at,
+            "scored_at": scored_at if state != STATE_CANCELLED else None,
+            "cancelled_at": scored_at if state == STATE_CANCELLED else None,
             "criteria": criteria,
         })
     return results

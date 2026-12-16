@@ -126,7 +126,7 @@ def _by_block(results):
     return {result["block_id"]: result for result in results}
 
 
-def test_not_submitted_lists_criteria_without_scores(fakes):
+def test_not_submitted_lists_criteria_with_the_staff_table_text(fakes):
     block = _ora("b1", "Listen", [
         _criterion("para", BINARY, order=1, label="Paraphrasing", prompt="Paraphrases concerns"),
         _criterion("notes", [], order=2),  # feedback only, left out
@@ -136,10 +136,10 @@ def test_not_submitted_lists_criteria_without_scores(fakes):
     results = learner.get_learner_assessments(_course(block), LEARNER, {"b1"})
 
     assert results == [{
-        "block_id": "b1", "state": "not_attempted", "submitted_at": None, "scored_at": None,
+        "block_id": "b1", "state": "not_attempted", "submitted_at": None, "scored_at": None, "cancelled_at": None,
         "criteria": [
             {"title": "ask", "description": "", "demonstrated": None},
-            {"title": "Paraphrasing", "description": "Paraphrases concerns", "demonstrated": None},
+            {"title": "Paraphrases concerns", "description": "", "demonstrated": None},
         ],
     }]
 
@@ -209,6 +209,7 @@ def test_cancelled_submission_is_cancelled(fakes):
     assert result["state"] == learner.STATE_CANCELLED == "cancelled"
     assert result["submitted_at"] == fakes.subs[0]["submitted_at"]
     assert result["scored_at"] is None
+    assert result["cancelled_at"] == BASE
     assert result["criteria"][0]["title"]
     assert result["criteria"][0]["demonstrated"] is None
 
@@ -217,7 +218,27 @@ def test_submission_state_for_cancelled_workflow():
     submission = {"uuid": str(_uuid(1)), "submitted_at": BASE}
 
     # pylint: disable-next=protected-access
-    assert learner._submission_state(submission, ("cancelled", BASE)) == ("cancelled", None)
+    assert learner._submission_state(submission, ("cancelled", BASE), {}) == ("cancelled", BASE)
+
+
+def test_staff_assessment_is_read_once_per_submission(fakes):
+    class CountingDict(dict):
+        reads = 0
+
+        def get(self, key, default=None):
+            type(self).reads += 1
+            return super().get(key, default)
+
+    block = _ora("b1", "Listen", [_criterion("c1", BINARY)])
+    fakes.subs = [_sub(1, "b1")]
+    fakes.workflows = {str(_uuid(1)): ("done", BASE + timedelta(minutes=120))}
+    fakes.staff = CountingDict({str(_uuid(1)): _staff({"c1": 1})})
+
+    result = learner.get_learner_assessments(_course(block), LEARNER, {"b1"})[0]
+
+    assert result["state"] == "scored"
+    assert result["criteria"][0]["demonstrated"] is True
+    assert CountingDict.reads == 1
 
 
 def test_latest_of_two_submissions_is_used(fakes):
