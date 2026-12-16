@@ -22,7 +22,10 @@ What the table shows
 * Under the date, a note says where the score came from: ``Staff score``,
   ``Peer score`` or ``Self score``. A learner who submitted but has no score yet
   shows ``Awaiting grade`` under the date and one merged ``Awaiting grade`` cell
-  across the criteria of that ORA. The note is on screen only and is not in the CSV.
+  across the criteria of that ORA. A submission that staff cancelled shows
+  ``Submission cancelled`` in the same two places, with no scores. A cancelled
+  submission still counts as attempted in the totals above the table. The note
+  is on screen only and is not in the CSV.
 * A learner who has not submitted an ORA gets one merged ``No attempt yet``
   cell across the whole group. Inside a graded ORA, a criterion without a score
   also says ``No attempt yet``.
@@ -89,8 +92,8 @@ Learner results helper
 
 ``ora_criterion_scores.learner.get_learner_assessments(course, user, allowed_block_ids)``
 returns one learner's results per ORA block. ``tutor-contrib-edl`` serves them
-to the learner on the Progress page through its own endpoint, after its access,
-visibility and course flag checks. This plugin adds no learner URL.
+to the learner on the Progress page through its own endpoint, after its access
+and visibility checks. This plugin adds no learner URL.
 
 * Reads only that learner's submissions, never the course-wide list.
 * A submission is scored only when its ORA workflow is ``done`` (or, for a team
@@ -147,7 +150,9 @@ Scope / assumptions
   otherwise or when the step sets none. A mean that falls between two options is
   mapped like a median that does.
 * Team ORAs are not handled specially: submissions are per team member, as
-  returned by ``edx-submissions``.
+  returned by ``edx-submissions``. A team workflow keeps the ``submission_uuid``
+  of one member only, so when staff cancel a team submission only that member
+  shows ``Submission cancelled``. The rest of the team shows what they did before.
 * The CSV computes the effective scores for every learner, which takes several
   queries per submission.
 * Access is limited to users with staff-level access to the course.

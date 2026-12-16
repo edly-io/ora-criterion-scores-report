@@ -309,6 +309,7 @@ def get_attempt_counts(columns, course_key, submissions=None):
 
 def get_cells(
     columns, blocks_by_id, users, course_key, current_threshold, tz=None, submissions=None, staff_assessments=None,
+    cancelled=None,
 ):
     """
     Return ``(cells, dates)`` for ``users``.
@@ -321,6 +322,9 @@ def get_cells(
     and only for the submissions of ``users``. ``submissions`` is an optional
     ``get_submissions`` result covering the blocks of ``columns``, to avoid a second
     course-wide call. ``staff_assessments`` is passed on to ``_effective_selections``.
+    ``cancelled`` is the set of submission uuids whose workflow staff cancelled. When it is
+    ``None`` it is read here with one query for all blocks. A caller that already knows the
+    statuses passes it, and an empty set means none is cancelled.
     """
     users = list(users)
     cells = {user.id: [None] * len(columns) for user in users}
@@ -333,6 +337,14 @@ def get_cells(
     if submissions is None:
         submissions = get_submissions(course_key, block_ids)
 
+    if cancelled is None:
+        cancelled = _cancelled_uuids([
+            submissions[(anon_by_user[user.id], block_id)]["uuid"]
+            for user in users
+            for block_id in block_ids
+            if (anon_by_user[user.id], block_id) in submissions
+        ])
+
     for block_id in dict.fromkeys(column["block_id"] for column in columns):
         block_submissions = {
             user.id: submissions[(anon_by_user[user.id], block_id)]
@@ -341,7 +353,6 @@ def get_cells(
         }
         if not block_submissions:
             continue
-        cancelled = _cancelled_uuids([submission["uuid"] for submission in block_submissions.values()])
         selected = _effective_selections(
             blocks_by_id[block_id],
             _normalized_criteria(blocks_by_id[block_id]),

@@ -2,8 +2,7 @@
 One learner's ORA results, for the learner score report on the Progress page.
 
 The endpoint that serves them lives in ``tutor-contrib-edl``. It calls
-``get_learner_assessments`` after its own access, visibility and course flag
-checks. This plugin adds no URL for it, so its HTTP endpoints stay staff only.
+``get_learner_assessments`` after its own access and visibility checks. This plugin adds no URL for it, so its HTTP endpoints stay staff only.
 
 The scores come from the same ``get_columns`` and ``get_cells`` as the staff
 table. Only submissions whose ORA workflow is ``done`` are scored, so a learner
@@ -151,7 +150,7 @@ def get_learner_assessments(course, user, allowed_block_ids, current_threshold=N
     if scored:
         cells, _dates = data.get_cells(
             columns, blocks_by_id, [user], course_key, current_threshold, submissions=scored,
-            staff_assessments=staff_assessments,
+            staff_assessments=staff_assessments, cancelled=set(),
         )
     user_cells = cells[user.id]
 
